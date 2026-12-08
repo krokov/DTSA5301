@@ -1,0 +1,147 @@
+---
+title: "NYPD Shooting Incident Analysis"
+author: "Artemiy Debalchuk"
+date: "2026-05-03"
+output:
+  pdf_document: default
+  html_document: default
+---
+# Introduction
+This project looks at historical NYPD shooting data to see how incident counts shift across months and seasons, who appears most often by victim age group, and whether monthly totals have a clear upward or downward trend over time.
+
+# Data loading and First inspection
+We load the raw CSV and check the first few rows to see the column names and layout. Here, export.csv is the historic NYPD shooting dataset.
+```{r echo=FALSE}
+library(tidyverse)
+shooting_data <- read_csv("export.csv")
+head(shooting_data, 5)
+```
+
+# Data Summary and Cleaning
+Next, we check missing values and fix column types—parsing dates with lubridate and turning categorical fields into factors. We also drop the exact coordinate columns (X_COORD_CD, Y_COORD_CD, Lon_Lat) since we're focusing on overall timing and demographics rather than mapping points.
+
+```{r data-summary,message=FALSE}
+glimpse(shooting_data)
+colSums(is.na(shooting_data))
+
+library(lubridate)
+
+cleaned_shooting <- shooting_data %>%
+  mutate(
+    OCCUR_DATE = mdy(OCCUR_DATE),
+    BORO = as.factor(BORO),
+    PRECINCT = as.factor(PRECINCT),
+    STATISTICAL_MURDER_FLAG = as.factor(STATISTICAL_MURDER_FLAG),
+    PERP_AGE_GROUP = as.factor(PERP_AGE_GROUP),
+    PERP_SEX = as.factor(PERP_SEX),
+    PERP_RACE = as.factor(PERP_RACE),
+    VIC_AGE_GROUP = as.factor(VIC_AGE_GROUP),
+    VIC_SEX = as.factor(VIC_SEX),
+    VIC_RACE = as.factor(VIC_RACE)
+  ) %>%
+  select(-c(X_COORD_CD, Y_COORD_CD, Lon_Lat))
+
+glimpse(cleaned_shooting)
+
+```
+# Visualizations and Analysis
+To examine our core questions about timing and demographics, we break down the data into three main visualizations.
+
+## 1. Shootings by Month
+Looking at monthly totals across the entire historical record, incidents spike noticeably during the warmer summer months.
+
+```{r viz-monthly, warning=FALSE, message=FALSE}
+cleaned_shooting %>%
+  mutate(Month = lubridate::month(OCCUR_DATE, label = TRUE, abbr = TRUE)) %>%
+  count(Month) %>%
+  ggplot(aes(x = Month, y = n)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "NYPD Shootings by Month",
+    subtitle = "Aggregated historical incidents",
+    x = "Month",
+    y = "Total Incidents"
+  ) +
+  theme_minimal()
+
+```
+
+## 2. Shootings by Season
+To group those monthly spikes more cleanly, we aggregate the data into four meteorological seasons (Spring: Mar–May, Summer: Jun–Aug, Fall: Sep–Nov, Winter: Dec–Feb). This confirms the seasonal concentration, with summer pulling the highest total volume.
+
+```{r warning=FALSE,message=FALSE}
+cleaned_shooting %>%
+  mutate(
+    Month = lubridate::month(OCCUR_DATE),
+    Season = case_when(
+      Month %in% c(12, 1, 2) ~ "Winter",
+      Month %in% c(3, 4, 5) ~ "Spring",
+      Month %in% c(6, 7, 8) ~ "Summer",
+      Month %in% c(9, 10, 11) ~ "Fall"
+    ),
+    Season = factor(Season, levels = c("Spring", "Summer", "Fall", "Winter"))
+  ) %>%
+  count(Season) %>%
+  ggplot(aes(x = Season, y = n)) +
+  geom_col(fill = "darkorange") +
+  labs(
+    title = "NYPD Shootings by Season",
+    subtitle = "Aggregated seasonal volume",
+    x = "Season",
+    y = "Total Incidents"
+  ) +
+  theme_minimal()
+```
+
+## 3. Shootings by Victim Age Group
+Breaking down incidents by victim age, the majority of recorded victims fall into the 25–44 age bracket, followed by young adults aged 18–24.
+
+```{r viz-age-group, warning=FALSE, message=FALSE}
+cleaned_shooting %>%
+  filter(VIC_AGE_GROUP %in% c("<18", "18-24", "25-44", "45-64", "65+")) %>%
+  count(VIC_AGE_GROUP) %>%
+  ggplot(aes(x = VIC_AGE_GROUP, y = n)) +
+  geom_col(fill = "darkseagreen") +
+  labs(
+    title = "NYPD Shootings by Victim Age Group",
+    subtitle = "Distribution across demographic age brackets",
+    x = "Age Group",
+    y = "Total Incidents"
+  ) +
+  theme_minimal()
+```
+
+# Modeling and Statistical Analysis
+
+To see whether monthly shooting totals have an underlying upward or downward trajectory over time, we aggregate incidents by month and fit a simple linear regression model.
+```{r model-trend, warning=FALSE, message=FALSE}
+monthly_trend <- cleaned_shooting %>%
+  mutate(Month_Year = floor_date(OCCUR_DATE, "month")) %>%
+  count(Month_Year)
+
+shooting_model <- lm(n ~ Month_Year, data = monthly_trend)
+summary(shooting_model)
+ggplot(monthly_trend, aes(x = Month_Year, y = n)) +
+  geom_point(color = "steelblue", alpha = 0.7) +
+  geom_smooth(method = "lm", color = "firebrick", se = TRUE) +
+  labs(
+    title = "Trend of Monthly NYPD Shooting Incidents",
+    subtitle = "Fitted linear regression model over time",
+    x = "Date (Month)",
+    y = "Total Incidents"
+  ) +
+  theme_minimal()
+```
+
+# Interpretation
+The linear model gives the baseline intercept and slope for monthly counts over time. Even with a lot of month-to-month bounce, it summarizes the overall direction of the series. (Tip: drop "Below is the fitted regression line plotted over the monthly counts" since the chart is already above this heading, and plug in the actual slope/p-value once you knit.)
+
+
+# Conclusion and Bias acknowledgement
+The data shows clear seasonal swings—higher counts in warmer months—along with heavy concentration in certain victim age groups.
+
+A few limits and biases to keep in mind:
+
+Recorded vs. actual crime: Police data only captures reported or recorded incidents, so differences in reporting or enforcement affect what shows up.
+
+Raw counts vs. rates: Charts like monthly totals and age groups show raw counts rather than rates adjusted for population size in each group.
